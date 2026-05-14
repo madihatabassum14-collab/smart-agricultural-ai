@@ -1,0 +1,228 @@
+from flask import Flask, request, jsonify, render_template_string
+from flask_cors import CORS
+import tensorflow as tf
+import numpy as np
+from PIL import Image
+
+app = Flask(__name__)
+CORS(app)
+
+# Load ML Model
+model = tf.keras.models.load_model("model.h5")
+
+# Disease Classes
+classes = [
+    "Healthy",
+    "Bacterial Spot",
+    "Leaf Mold",
+    "Yellow Leaf Curl"
+]
+
+# Image Preprocessing
+def preprocess_image(image):
+    image = image.resize((224, 224))
+    image = np.array(image) / 255.0
+    image = np.expand_dims(image, axis=0)
+    return image
+
+# Frontend HTML + CSS + JavaScript
+HTML_PAGE = '''
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+    content="width=device-width, initial-scale=1.0">
+
+    <title>Smart Agriculture ML</title>
+
+    <style>
+
+        *{
+            margin:0;
+            padding:0;
+            box-sizing:border-box;
+            font-family:Arial;
+        }
+
+        body{
+            height:100vh;
+            display:flex;
+            justify-content:center;
+            align-items:center;
+            background:linear-gradient(135deg,#11998e,#38ef7d);
+        }
+
+        .container{
+            width:400px;
+            background:white;
+            padding:30px;
+            border-radius:20px;
+            text-align:center;
+            box-shadow:0 8px 20px rgba(0,0,0,0.2);
+        }
+
+        h1{
+            color:#1b5e20;
+            margin-bottom:10px;
+        }
+
+        h2{
+            color:#444;
+            margin-bottom:20px;
+        }
+
+        input{
+            margin-bottom:20px;
+        }
+
+        img{
+            width:100%;
+            border-radius:15px;
+            margin-bottom:20px;
+            display:none;
+        }
+
+        button{
+            background:#2e7d32;
+            color:white;
+            border:none;
+            padding:12px 25px;
+            border-radius:10px;
+            cursor:pointer;
+            font-size:16px;
+        }
+
+        button:hover{
+            background:#1b5e20;
+        }
+
+        .result{
+            margin-top:20px;
+        }
+
+    </style>
+
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>🌿 Smart Agriculture using ML</h1>
+
+        <h2>Crop Disease Detection</h2>
+
+        <input type="file" id="imageInput">
+
+        <img id="preview" src="">
+
+        <br>
+
+        <button onclick="uploadImage()">
+            Detect Disease
+        </button>
+
+        <div class="result">
+
+            <h3 id="prediction"></h3>
+
+            <p id="confidence"></p>
+
+        </div>
+
+    </div>
+
+<script>
+
+const imageInput = document.getElementById("imageInput");
+
+const preview = document.getElementById("preview");
+
+imageInput.addEventListener("change", function(){
+
+    const file = this.files[0];
+
+    if(file){
+
+        preview.style.display = "block";
+
+        preview.src = URL.createObjectURL(file);
+    }
+});
+
+async function uploadImage(){
+
+    const file = imageInput.files[0];
+
+    if(!file){
+
+        alert("Please upload an image");
+
+        return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("file", file);
+
+    const response = await fetch("/predict", {
+
+        method: "POST",
+
+        body: formData
+    });
+
+    const data = await response.json();
+
+    document.getElementById("prediction").innerText =
+        "Disease: " + data.disease;
+
+    document.getElementById("confidence").innerText =
+        "Confidence: " + data.confidence + "%";
+}
+
+</script>
+
+</body>
+</html>
+
+'''
+
+# Home Route
+@app.route('/')
+def home():
+    return render_template_string(HTML_PAGE)
+
+# Prediction Route
+@app.route('/predict', methods=['POST'])
+def predict():
+
+    if 'file' not in request.files:
+        return jsonify({
+            "error": "No file uploaded"
+        })
+
+    file = request.files['file']
+
+    image = Image.open(file).convert('RGB')
+
+    processed_image = preprocess_image(image)
+
+    prediction = model.predict(processed_image)
+
+    predicted_class = classes[np.argmax(prediction)]
+
+    confidence = round(float(np.max(prediction)) * 100, 2)
+
+    return jsonify({
+        "disease": predicted_class,
+        "confidence": confidence
+    })
+
+if __name__ == '__main__':
+    app.run(debug=True)
